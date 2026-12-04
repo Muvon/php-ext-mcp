@@ -8,7 +8,9 @@ jobs:
       fail-fast: false
       matrix:
         php: ['8.5.13', '8.6.0']
+        abi: [nts, zts]
     uses: Muvon/ci-workflow/.github/workflows/php-extension.yml@master
     with:
       php-version: ${{ matrix.php }}
+      thread-safety: ${{ matrix.abi }}
       swoole: ${{ matrix.php == '8.5.13' }}

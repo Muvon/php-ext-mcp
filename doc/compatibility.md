@@ -2,7 +2,7 @@
 
 | Layer | Contract |
 | --- | --- |
-| PHP ABI | Linux x86-64 NTS PHP **8.5.13** and **8.6.0**, a separate build per PHP API. Do not mix ZTS/NTS, libc targets, or module APIs. No Windows transport implementation. |
+| PHP ABI | Linux x86-64 PHP **8.5.13** and **8.6.0**; separate builds for NTS and ZTS on each PHP API. Do not mix ZTS/NTS, libc targets, or module APIs. No Windows transport implementation. |
 | Swoole | **6.3.0 on PHP 8.5.13**. Stock Swoole does **not** build with PHP 8.6.0; even the [upstream version guard](https://github.com/swoole/swoole-src/blob/77035a6c5162c22b7a94bb744b02eaf91a493130/ext-src/php_swoole_private.h#L148-L152) excludes it. Plain PHP on 8.6 does not require Swoole. No hooks need to be enabled for native MCP client waits. For 8.6 HTTP hosting use the plain PHP front controller until upstream Swoole supports that ABI. |
 | Native extension | rmcp **3.12.1** wire models and Streamable HTTP client (including JSON/SSE, TLS and routing headers); Tokio handles stdio subprocesses, backpressure and completion signals. Raw stdio frames retain custom fields rather than round-tripping them through a typed Rust model. The RMCP HTTP transport serializes SDK models: do not assume **unknown fields on known message types** survive reserialization over HTTP. |
 | Composer package | Client exchanges, PHP method dispatch, registration, typed tool results, stdio and Swoole HTTP hosts. SDK deserialization is not a JSON Schema validator for application data. Application callbacks run on the PHP thread. |
@@ -44,7 +44,7 @@ synchronous user code; long-running handlers must cooperate. Gateway waits are
 bounded by the configured upstream deadline.
 
 The Linux matrix runs `ci/check.sh` separately against 8.5.13 and 8.6.0
-headers and CLIs. It builds both the extension and the independent RMCP test
-peer on the same libc as the PHP runner. The 8.5 job additionally loads
+headers and CLIs, in both NTS and ZTS mode. These are CLI interoperability tests, not a threaded-SAPI stress test. It builds both the extension and the independent RMCP test
+peer on the same libc as the PHP runner. Each 8.5 job additionally loads
 Swoole and exercises a live HTTP → stdio gateway, including progress before
-the final result. The 8.6 job does not claim Swoole coverage.
+the final result. The 8.6 jobs do not claim Swoole coverage.

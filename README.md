@@ -22,7 +22,7 @@ Out of scope: an OAuth/authorization server, Windows, PHP below 8.5.13, a legacy
 
 | Component | Supported |
 | --- | --- |
-| PHP | **8.5.13** and **8.6.0**, NTS. CI builds and tests the CLI. The application API is identical on both; the extension binary is **not** — build one per PHP API. |
+| PHP | **8.5.13** and **8.6.0**, with separate NTS and ZTS CLI builds. The application API is identical on both; the extension binary is **not** — build one per PHP API and threading ABI. |
 | Platform | Linux x86-64 is built and tested in CI. macOS uses the same commands (the Cargo configuration adds the dynamic-lookup link flag) but is not covered by CI. No Windows transport. |
 | Swoole (optional) | **6.3.0 on PHP 8.5.13**. Stock Swoole does not build with PHP 8.6.0; use the plain PHP front controller there. |
 | Toolchain | A current stable Rust toolchain (edition 2024) with Cargo, a C compiler, libclang, pkg-config, OpenSSL development headers for Linux TLS, and matching PHP CLI + development headers (`php-config`). |
@@ -261,13 +261,13 @@ bash ci/check.sh                               # fmt, clippy, build, composer va
 SWOOLE_SO=/path/to/swoole.so bash ci/check.sh  # additionally: Swoole coroutine client and live HTTP → stdio gateway
 ```
 
-`ci/check.sh` expects `php` and `php-config` on `PATH` (or `PHP` / `PHP_CONFIG`), Composer and a Rust toolchain. GitHub Actions runs it on Linux against PHP 8.5.13 (with Swoole 6.3.0) and 8.6.0 (without Swoole).
+`ci/check.sh` expects `php` and `php-config` on `PATH` (or `PHP` / `PHP_CONFIG`), Composer and a Rust toolchain. GitHub Actions runs it on Linux for both NTS and ZTS against PHP 8.5.13 (with Swoole 6.3.0) and 8.6.0 (without Swoole).
 
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `Unable to initialize module … module API=… These options need to match` | The `.so` was built against a different PHP API (other minor version, ZTS vs NTS, different `php-config`). Rebuild with the matching `PHP` / `PHP_CONFIG`; keep one build per PHP version. |
+| `Unable to initialize module … These options need to match` or `undefined symbol: executor_globals` | The `.so` was built against a different PHP API (other minor version, ZTS vs NTS, different `php-config`). Rebuild with the matching `PHP` / `PHP_CONFIG`; keep one build per PHP version. |
 | `Extension 'mcp' not present` or `Class "Mcp\NativeProtocol" not found` | The extension is not loaded in that process. Check `php -m`, `php --ini`, the FPM pool, Swoole workers and child argv. |
 | Composer reports that `ext-mcp` is missing | Run Composer with the extension loaded (step 3). |
 | HTTP `403` | The request carried an `Origin` outside the allowlist; configure exact trusted origins. |
