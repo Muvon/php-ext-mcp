@@ -12,7 +12,7 @@ jobs:
           - php: '8.5.13'
             sha: 607602acaf0c3061818e9916ec44a058e8b3d43959a83862b9cd3ec7bf5b785f
           - php: '8.6.0'
-            sha: 62337dccde3d9fcc39797d4529f42637613036eaf3875353c206874e5813a3c1
+            sha: 5f84beaa3d763aee1e4feed99bf54ec692c383b322e25626807b589238c3a087
     env:
       CLANG_PATH: /usr/bin/clang-21
       LIBCLANG_PATH: /usr/lib/llvm-21/lib
