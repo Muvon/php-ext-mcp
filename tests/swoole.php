@@ -13,12 +13,14 @@ if (!extension_loaded('swoole')) {
 Coroutine::set(['hook_flags' => 0]);
 Swoole\Coroutine\run(static function (): void {
     $ticks = 0;
-    $active = true;
-    Coroutine::create(static function () use (&$active, &$ticks): void {
-        while ($active) {
-            Coroutine::sleep(0.01);
-            ++$ticks;
+    // Measure reactor progress, not Coroutine::sleep(), which some Swoole builds
+    // implement with io_uring even when the container disallows that syscall.
+    $clientCid = Coroutine::getCid();
+    $timer = Swoole\Timer::tick(10, static function () use ($clientCid, &$ticks): void {
+        if (Coroutine::getCid() < 0 || Coroutine::getCid() === $clientCid) {
+            throw new RuntimeException('Expected an independent timer coroutine');
         }
+        ++$ticks;
     });
     try {
         // A deliberately slow peer. A blocking native read would prevent both
@@ -40,7 +42,7 @@ Swoole\Coroutine\run(static function (): void {
         }
         $c->close();
     } finally {
-        $active = false;
+        Swoole\Timer::clear($timer);
     }
 });
 echo "Swoole coroutine scheduling passed\n";
