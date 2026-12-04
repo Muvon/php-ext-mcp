@@ -1,0 +1,9 @@
+{
+    "name": "muvon/mcp",
+    "description": "Model Context Protocol clients, servers and gateways for PHP",
+    "type": "library",
+    "license": "Apache-2.0",
+    "require": {"php": "^8.5.13", "ext-mcp": "^0.1.0"},
+    "suggest": {"ext-swoole": "Host concurrent Streamable HTTP servers"},
+    "autoload": {"psr-4": {"Mcp\\": "src/"}}
+}

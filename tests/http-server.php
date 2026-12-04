@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+use Mcp\HttpServer;
+use Mcp\NativeProtocol;
+use Mcp\Server;
+
+require __DIR__ . '/bootstrap.php';
+$server = new Server('http-test', '1');
+$schema = (object) ['type' => 'object', 'properties' => (object) ['nested' => (object) [
+    'type' => 'object', 'properties' => (object) ['label' => (object) ['type' => 'string', 'x-mcp-header' => 'Label']],
+]]];
+$calls = 0;
+$server->tool((object) ['name' => 'echo', 'inputSchema' => $schema], static function ($p, $emit) use (&$calls): object {
+    ++$calls;
+    $emit('notifications/progress', (object) ['progress' => 1, 'progressToken' => 0]);
+    return (object) ['structuredContent' => $p->arguments];
+});
+$app = new HttpServer($server, ['https://allowed.example']);
+$headers = ['Content-Type' => 'application/json', 'Accept' => 'application/json, text/event-stream',
+    'Mcp-Protocol-Version' => NativeProtocol::version(), 'Mcp-Method' => 'tools/call',
+    'Mcp-Name' => 'echo', 'Mcp-Param-Label' => '=?base64?' . base64_encode(' café') . '?='];
+$frame = ['jsonrpc' => '2.0', 'method' => 'tools/call', 'id' => '0', 'params' => [
+    'name' => 'echo', 'arguments' => ['nested' => ['label' => ' café']], '_meta' => [
+        'io.modelcontextprotocol/protocolVersion' => NativeProtocol::version(),
+        'io.modelcontextprotocol/clientCapabilities' => new stdClass(),
+    ],
+]];
+$events = [];
+$post = static function ($frame, $headers, $verb = 'POST', $path = '/mcp') use ($app, &$events): array {
+    return $app->exchange($verb, $path, $headers, is_string($frame) ? $frame : json_encode($frame),
+        static function ($event) use (&$events) { $events[] = $event; });
+};
+function check(bool $ok, string $why): void {
+    if (!$ok) { throw new RuntimeException($why); }
+}
+foreach ([
+    ['GET', '/mcp', [], 405], ['POST', '/no', [], 404],
+    ['POST', '/mcp', ['Origin' => 'https://untrusted.example'], 403],
+    ['POST', '/mcp', ['Content-Type' => 'text/plain'], 415],
+    ['POST', '/mcp', ['Accept' => 'application/json, text/event-stream;q=0'], 406],
+] as [$verb, $path, $override, $status]) {
+    check($post($frame, $override + $headers, $verb, $path)[0] === $status, "Expected HTTP $status");
+}
+foreach (['Mcp-Method', 'Mcp-Protocol-Version', 'Mcp-Name', 'Mcp-Param-Label'] as $field) {
+    foreach ([null, 'different', ['duplicate', 'value']] as $bad) {
+        $h = $headers;
+        if ($bad === null) { unset($h[$field]); } else { $h[$field] = $bad; }
+        [$status, $reply] = $post($frame, $h);
+        check($status === 400 && json_decode($reply)->error->code === -32020, "$field mismatch");
+    }
+}
+check($calls === 0 && $events === [], 'Rejected HTTP request reached tool');
+[$status, $reply] = $post($frame, ['Origin' => 'https://allowed.example'] + $headers);
+check($status === 200 && $reply === '' && count($events) === 2 && $calls === 1, 'Streaming response');
+check(str_contains($events[0], 'notifications/progress') && str_contains($events[1], '"id":"0"'), 'Ordered SSE frames');
+$frame['method'] = $headers['Mcp-Method'] = 'not/registered';
+[$status, $reply] = $post($frame, $headers);
+check($status === 404 && json_decode($reply)->error->code === -32601, 'Unknown method HTTP status');
+$frame['method'] = $headers['Mcp-Method'] = 'server/discover';
+[$status, $reply] = $post($frame, $headers);
+check($status === 200 && json_decode($reply)->result->supportedVersions === [NativeProtocol::version()], 'JSON response');
+$frame['params']['_meta']['io.modelcontextprotocol/protocolVersion'] = $headers['Mcp-Protocol-Version'] = '2030-01-01';
+[$status, $reply] = $post($frame, $headers);
+check($status === 400 && json_decode($reply)->error->code === -32022, 'Unsupported version');
+check($post('{', $headers)[0] === 400, 'Invalid JSON');
+check($post(['jsonrpc' => '2.0','method' => 'notifications/test'], $headers) === [202, ''], 'Notification acknowledgement');
+echo "Streamable HTTP routing, origin, headers, status and SSE passed\n";
