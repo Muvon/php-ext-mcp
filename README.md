@@ -5,7 +5,7 @@
 
 Native [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) servers, clients and gateways for PHP. Your application is plain PHP (Composer package `muvon/mcp`); framing, subprocesses, HTTP/TLS and the protocol model live in a small Rust extension (`mcp.so`) built on the official Rust SDK, [rmcp 3.12.1](https://docs.rs/rmcp/3.12.1/rmcp/). PHP handlers run synchronously on the PHP thread; nothing of yours executes on a Rust thread.
 
-Targets **MCP 2026-07-28**. The 2025-11-25 `initialize` handshake remains available for legacy peers over stdio.
+Targets **MCP 2026-07-28**; the 2025-11-25 `initialize` handshake remains available for legacy peers. The HTTP server host is modern-only.
 
 ## What you can build
 
@@ -40,7 +40,7 @@ test "$("$PHP" -n -r 'echo PHP_VERSION;')" = "$("$PHP_CONFIG" --version)"
 cargo build --release --locked
 ```
 
-The build produces `target/release/libmcp.so` on Linux and `libmcp.dylib` on macOS. Install it under the name PHP expects, `mcp.so`, into the extension directory of that same PHP:
+The build produces `target/release/libmcp.so` on Linux and `libmcp.dylib` on macOS. Install it as `mcp.so` into the extension directory of that same PHP:
 
 ```sh
 install -m 755 target/release/libmcp.so "$("$PHP_CONFIG" --extension-dir)/mcp.so"   # macOS: libmcp.dylib
@@ -118,7 +118,7 @@ try {
 }
 ```
 
-`PHP_BINARY` must be a PHP that loads `mcp.so` (step 2): the child server process needs the extension as much as the parent does. If you rely on `-d extension=mcp.so` instead of `php.ini`, pass the same option inside the argv: `Client::stdio([PHP_BINARY, '-d', 'extension=mcp.so', …])`.
+`PHP_BINARY` must be a PHP that loads `mcp.so` (step 2): the child server process needs the extension as much as the parent does. For a throwaway run without touching system configuration, point `PHPRC` at a temporary ini containing `extension=/absolute/path/mcp.so` — the child inherits it. If you rely on `-d extension=mcp.so` instead, pass the same option inside the argv: `Client::stdio([PHP_BINARY, '-d', 'extension=mcp.so', …])`.
 
 ```sh
 php demo.php
@@ -188,7 +188,7 @@ $host->on('request', new Mcp\HttpServer($app, ['https://app.example'])); // exac
 | Call | Behaviour |
 | --- | --- |
 | `$server->tool(object $definition, callable $handler)` | Registers a tool; `name` and `inputSchema` (an object) are required. Handler: `fn (object $params, ?callable $emit)`. `$params` is the raw `tools/call` params, including `_meta`, `requestState` and `inputResponses`. |
-| `$server->on(string $method, callable $handler)` | Registers any other request or notification method. Handler: `fn (object $params, ?callable $emit, int|string|null $id)`. Built-in methods cannot be overridden. |
+| `$server->on(string $method, callable $handler)` | Registers any other request or notification method. Handler: `fn (object $params, ?callable $emit, int\|string\|null $id)`; use `$id` to tag subscription acknowledgements and events. Your code owns schemas, authorization, cursors, task storage and side effects. Built-in methods cannot be overridden. |
 | `$server->handle(string $json, ?callable $emit = null): ?string` | Processes one wire frame; returns the response frame, or `null` for a notification. Transports call this. |
 
 Handler results:
@@ -224,6 +224,8 @@ Rules that keep a client correct:
 
 - **One in-flight request per client.** Create a second client for concurrency — in Swoole, one per coroutine.
 - **Nothing is replayed.** A timeout, I/O failure or mismatched response id closes the connection; create a new client instead of retrying a side-effecting call. A failed discovery probe is the only exchange that may be retried, with the legacy handshake.
+- **JSON-RPC errors are exceptions; tool failures are results.** A protocol error from the peer is thrown as `Mcp\RpcError` (`getCode()`, `getMessage()`, `$data`); a failed tool call returns a `ToolResult` with `isError: true`.
+- Only use what the peer advertises in `$client->serverInfo->capabilities` — `tasks/get`, for example, is an optional extension, not a core method. Roots, sampling and user input are never released implicitly; your callback decides what to answer.
 - `$timeout` is in seconds, within (0, 86400], and bounds every exchange including discovery.
 
 ## Swoole
