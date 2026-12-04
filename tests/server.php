@@ -102,6 +102,19 @@ check($response['id'] === '01', 'discover missing metadata preserves the request
 $response = decode($server->handle('{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'));
 check($response['error']['code'] === -32602, 'legacy request before initialize requires modern metadata');
 
+// A host may reuse a descriptor template between requests. Registration must
+// snapshot it: later policy/schema edits must not change the live catalogue.
+$snapshot = new Server('snapshot', '1');
+$template = (object) [
+    'name' => 'read',
+    'inputSchema' => (object) ['type' => 'object', 'properties' => (object) ['id' => (object) ['type' => 'integer']]],
+];
+$snapshot->tool($template, static fn (): string => 'ok');
+$template->inputSchema->properties->id->type = 'string';
+check($snapshot->toolInputSchema('read')->properties->id->type === 'integer', 'registration snapshots nested input schema');
+$page = decode($snapshot->handle(frame('tools/list', 9)));
+check($page['result']['tools'][0]['inputSchema']['properties']['id']['type'] === 'integer', 'list uses the registered snapshot');
+
 $customServer = new Server('Custom', '1', (object) [
     'resources' => (object) ['subscribe' => true],
     'vendor' => 'x',

@@ -91,7 +91,10 @@ final class Server
         if (isset($this->tools[$name])) {
             throw new InvalidArgumentException("Tool already registered: $name");
         }
-        $this->tools[$name] = ['definition' => $fields, 'handler' => $handler];
+        // Store the JSON wire shape, not references into the host's descriptor.
+        // A single round trip also rejects cycles and non-serializable values.
+        $snapshot = json_decode(json_encode((object) $fields, JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR);
+        $this->tools[$name] = ['definition' => get_object_vars($snapshot), 'handler' => $handler];
     }
 
     /** @return object|null Deep copy of the registered inputSchema, or null for an unknown tool. */
