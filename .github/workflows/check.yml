@@ -4,42 +4,11 @@ permissions:
   contents: read
 jobs:
   linux:
-    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - php: '8.5.13'
-            sha: 607602acaf0c3061818e9916ec44a058e8b3d43959a83862b9cd3ec7bf5b785f
-          - php: '8.6.0'
-            sha: 5f84beaa3d763aee1e4feed99bf54ec692c383b322e25626807b589238c3a087
-    env:
-      CLANG_PATH: /usr/bin/clang-21
-      LIBCLANG_PATH: /usr/lib/llvm-21/lib
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build exact NTS CLI and headers
-        working-directory: ${{ runner.temp }}
-        env:
-          VERSION: ${{ matrix.php }}
-          SHA: ${{ matrix.sha }}
-        run: |
-          curl -fsSLO "https://www.php.net/distributions/php-$VERSION.tar.xz"
-          echo "$SHA  php-$VERSION.tar.xz" | sha256sum -c -
-          tar -xf "php-$VERSION.tar.xz"
-          cd "php-$VERSION"
-          ./configure --prefix="$RUNNER_TEMP/php" --disable-all --disable-cgi --disable-phpdbg \
-            --enable-ctype --enable-tokenizer --enable-phar --enable-filter --with-openssl --with-zlib --with-iconv
-          make -j"$(nproc)" && make install
-          echo "$RUNNER_TEMP/php/bin" >> "$GITHUB_PATH"
-      - name: Build Swoole against the same headers
-        if: matrix.php == '8.5.13'
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl -fsSLo swoole.tgz https://pecl.php.net/get/swoole-6.3.0.tgz
-          echo "f7693b21db9a92dd8144e0e29a4872bd4544b3080b38e0c7381afde32354982f  swoole.tgz" | sha256sum -c -
-          tar -xf swoole.tgz && cd swoole-6.3.0
-          phpize && ./configure --with-php-config="$(which php-config)" && make -j"$(nproc)"
-          echo "SWOOLE_SO=$PWD/modules/swoole.so" >> "$GITHUB_ENV"
-      - name: Build, test both roles and exercise the HTTP gateway
-        run: bash ci/check.sh
+        php: ['8.5.13', '8.6.0']
+    uses: Muvon/ci-workflow/.github/workflows/php-extension.yml@master
+    with:
+      php-version: ${{ matrix.php }}
+      swoole: ${{ matrix.php == '8.5.13' }}
