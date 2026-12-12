@@ -11,7 +11,10 @@ use Swoole\Http\Request;
 use Swoole\Http\Response;
 use Throwable;
 
-/** Modern, sessionless Streamable HTTP endpoint. No global or per-client HTTP state. */
+/**
+ * Sessionless Streamable HTTP endpoint for modern requests and, with a Server, 2025-11-25 clients.
+ * No global or per-client HTTP state.
+ */
 final readonly class HttpServer
 {
     /** @param list<string> $origins Exact allowed browser origins; default denies every Origin. */
@@ -112,6 +115,7 @@ final readonly class HttpServer
         $id = $frame->id ?? null;
         $streamed = false;
         $checkToolSchema = null;
+        $legacy = false;
         $emit = static function (string $json) use ($write, &$streamed): void {
             $streamed = true;
             // Each physical line needs its own SSE data prefix, including pretty JSON.
@@ -122,6 +126,18 @@ final readonly class HttpServer
                 $params = $frame->params ?? null;
                 $meta = $params->_meta ?? null;
                 $version = $meta->{'io.modelcontextprotocol/protocolVersion'} ?? null;
+                // No modern envelope: a 2025-11-25 client. It sends initialize, then only MCP-Protocol-Version on
+                // later requests, never routing headers. A Gateway cannot serve it: upstreams live per exchange.
+                $legacy = $version === null && $this->app instanceof Server;
+            }
+            if ($legacy) {
+                $requested = $headers['mcp-protocol-version'] ?? null;
+                if ($frame->method !== 'initialize' && $requested !== Server::LEGACY_VERSION) {
+                    throw new RpcError(-32022, 'Unsupported protocol version', [
+                        'supported' => [NativeProtocol::version(), Server::LEGACY_VERSION], 'requested' => $requested,
+                    ]);
+                }
+            } elseif ($id !== null) {
                 if (!is_string($version) || $version !== ($headers['mcp-protocol-version'] ?? null)
                     || $frame->method !== ($headers['mcp-method'] ?? null)) {
                     throw new RpcError(-32020, 'Missing or mismatched MCP routing headers');
@@ -158,7 +174,7 @@ final readonly class HttpServer
             $notify = $id === null ? null : $emit;
             $reply = $this->app instanceof Gateway
                 ? $this->app->handle($body, $notify, $checkToolSchema)
-                : $this->app->handle($body, $notify);
+                : $this->app->handle($body, $notify, $legacy);
             if ($id === null && $reply === null) {
                 return [202, ''];
             }
@@ -173,7 +189,8 @@ final readonly class HttpServer
                 ));
                 $reply = json_encode($result, JSON_THROW_ON_ERROR);
             }
-            $status = match ($result->error->code ?? null) {
+            // Error-to-status mapping is a 2026-07-28 rule; a 2025-11-25 client reads JSON-RPC errors only from a 200.
+            $status = $legacy ? 200 : match ($result->error->code ?? null) {
                 -32601 => 404,
                 -32700, -32600, -32602, -32020, -32022 => 400,
                 default => 200,

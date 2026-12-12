@@ -6,7 +6,7 @@
 | Swoole | **6.3.0 on PHP 8.5.13**. Stock Swoole does **not** build with PHP 8.6.0; even the [upstream version guard](https://github.com/swoole/swoole-src/blob/77035a6c5162c22b7a94bb744b02eaf91a493130/ext-src/php_swoole_private.h#L148-L152) excludes it. Plain PHP on 8.6 does not require Swoole. No hooks need to be enabled for native MCP client waits. For 8.6 HTTP hosting use the plain PHP front controller until upstream Swoole supports that ABI. |
 | Native extension | rmcp **3.12.1** wire models and Streamable HTTP client (including JSON/SSE, TLS and routing headers); Tokio handles stdio subprocesses, backpressure and completion signals. Raw stdio frames retain custom fields rather than round-tripping them through a typed Rust model. The RMCP HTTP transport serializes SDK models: do not assume **unknown fields on known message types** survive reserialization over HTTP. |
 | Composer package | Client exchanges, PHP method dispatch, registration, typed tool results, stdio and Swoole HTTP hosts. SDK deserialization is not a JSON Schema validator for application data. Application callbacks run on the PHP thread. |
-| Lifecycle | Modern metadata on every request and optional discovery (the high-level client always probes). A separate legacy initialize/initialized path targets 2025-11-25. An unanswered discovery probe is not an invitation to replay a side-effecting request. The PHP HTTP host is modern, not a legacy HTTP session store. |
+| Lifecycle | Modern metadata on every request and optional discovery (the high-level client always probes). A separate legacy initialize/initialized path targets 2025-11-25. An unanswered discovery probe is not an invitation to replay a side-effecting request. The PHP HTTP host serves 2025-11-25 clients statelessly (no session id) next to modern requests; it is not a legacy HTTP session store. |
 | Concurrency | Independent clients can run in independent Swoole coroutines; one in-flight exchange per high-level client. Use a dedicated instance for long-lived subscriptions. The simple stdio server is sequential: a running blocking handler cannot be preempted by an incoming cancellation. |
 | Limits | 16 MiB stdio frames, bounded queues, request deadlines; no background delivery of user callbacks, implicit MRTR approval, automatic task scheduling, or cross-request gateway session affinity. Authentication, TLS termination, resource limits, process sandboxing and integrity protection for server-issued state are deployment/application responsibilities. |
 
@@ -34,9 +34,11 @@ of every optional extension or every possible peer.
 
 ## Hosting and verification
 
-Use one `Server` per stdio session. Swoole's `HttpServer` rejects legacy
-initialization and validates the modern headers on every request, independently
-of the last caller. When integrating behind a reverse proxy, preserve singleton
+Use one `Server` per stdio session. Swoole's `HttpServer` validates the modern
+headers on every modern request, independently of the last caller. A request
+without the modern `_meta` takes the 2025-11-25 path: `initialize` is answered,
+and every later request must carry `Mcp-Protocol-Version: 2025-11-25`, since the
+host keeps no session. A `Gateway` behind `HttpServer` stays modern-only. When integrating behind a reverse proxy, preserve singleton
 MCP headers, reject duplicates before they are collapsed by a SAPI, enforce
 body limits before buffering, and disable proxy/PHP output buffering for SSE.
 A disconnected PHP handler cannot be forcibly interrupted while executing

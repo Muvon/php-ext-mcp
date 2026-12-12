@@ -22,8 +22,8 @@ final class Server
     private const PROTOCOL_VERSION = 'io.modelcontextprotocol/protocolVersion';
     private const CLIENT_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities';
     private const SERVER_INFO = 'io.modelcontextprotocol/serverInfo';
-    private const LEGACY_VERSION = '2025-11-25';
-    private const BUILT_IN_METHODS = ['initialize', 'server/discover', 'tools/list', 'tools/call'];
+    public const string LEGACY_VERSION = '2025-11-25';
+    private const BUILT_IN_METHODS = ['initialize', 'server/discover', 'ping', 'tools/list', 'tools/call'];
 
     /** @var array<string, array{definition: array<string, mixed>, handler: callable}> */
     private array $tools = [];
@@ -108,9 +108,11 @@ final class Server
      * Handle one JSON-RPC wire frame.
      *
      * @param null|callable(string $json): void $emit Receives encoded notification frames.
+     * @param bool $legacyNegotiated The transport already agreed LEGACY_VERSION for this request (Streamable HTTP
+     *     carries it in MCP-Protocol-Version), so requests without modern _meta need no prior initialize here.
      * @return string|null Response frame, or null when the frame is a notification.
      */
-    public function handle(string $json, ?callable $emit = null): ?string
+    public function handle(string $json, ?callable $emit = null, bool $legacyNegotiated = false): ?string
     {
         try {
             $frame = json_decode($json, false, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
@@ -182,7 +184,8 @@ final class Server
                     'missing' => [self::CLIENT_CAPABILITIES],
                 ]);
             }
-        } elseif ($method !== 'initialize' && ($method === 'server/discover' || !$this->legacyInitialized)) {
+        } elseif ($method !== 'initialize'
+            && ($method === 'server/discover' || !($this->legacyInitialized || $legacyNegotiated))) {
             return $this->error($id, -32602, 'Invalid params: missing required _meta fields', [
                 'missing' => [self::PROTOCOL_VERSION, self::CLIENT_CAPABILITIES],
             ]);
@@ -204,6 +207,8 @@ final class Server
         return match ($method) {
             'initialize' => $this->initialize($id, $params),
             'server/discover' => $this->discover($id),
+            // 2026-07-28 dropped ping; 2025-11-25 requires an empty result.
+            'ping' => $modern ? $this->error($id, -32601, 'Method not found') : $this->result($id, new stdClass()),
             'tools/list' => $this->listTools($id, $modern),
             'tools/call' => $this->callTool($id, $params, $modern, $notify),
             default => $this->custom($id, $method, $params, $notify),

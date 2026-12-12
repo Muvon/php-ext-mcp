@@ -5,7 +5,7 @@
 
 Native [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) servers, clients and gateways for PHP. Your application is plain PHP (Composer package `muvon/mcp`); framing, subprocesses, HTTP/TLS and the protocol model live in a small Rust extension (`mcp.so`) built on the official Rust SDK, [rmcp 3.12.1](https://docs.rs/rmcp/3.12.1/rmcp/). PHP handlers run synchronously on the PHP thread; nothing of yours executes on a Rust thread.
 
-Targets **MCP 2026-07-28**; the 2025-11-25 `initialize` handshake remains available for legacy peers. The HTTP server host is modern-only.
+Targets **MCP 2026-07-28**; the 2025-11-25 `initialize` handshake remains available for legacy peers. The HTTP server host serves modern requests and stateless 2025-11-25 clients.
 
 ## What you can build
 
@@ -165,11 +165,12 @@ Request contract enforced by `HttpServer`:
 | `Content-Type: application/json`, body ≤ 16 MiB | 415 / 413 |
 | `Accept` lists both `application/json` and `text/event-stream` | 406 |
 | A request carrying an `Origin` must match the allowlist exactly; the default allowlist is empty | 403 |
-| `Mcp-Protocol-Version` and `Mcp-Method` must equal the `_meta` protocol version and `method`, and the version must be `2026-07-28` | 400 (`-32020` / `-32022`) |
-| `tools/call`, `prompts/get` and `resources/read` must carry `Mcp-Name` equal to the `name` or `uri` | 400 (`-32020`) |
-| Legacy `initialize` | 404 (`-32601`) |
+| A modern request (`_meta` carries the protocol version): `Mcp-Protocol-Version` and `Mcp-Method` must equal the `_meta` protocol version and `method`, and the version must be `2026-07-28` | 400 (`-32020` / `-32022`) |
+| A modern `tools/call`, `prompts/get` or `resources/read` must carry `Mcp-Name` equal to the `name` or `uri` | 400 (`-32020`) |
+| A request without the modern `_meta` is a 2025-11-25 client: `initialize` is answered with `2025-11-25`; every later request must carry `Mcp-Protocol-Version: 2025-11-25`; its JSON-RPC errors travel in a 200 | 400 (`-32022`) |
+| A 2025-11-25 request to a `Gateway` (its upstreams live for one exchange) | 400 (`-32020`) |
 
-Responses are JSON, or an SSE stream (`text/event-stream`, `X-Accel-Buffering: no`) once a handler emits a notification such as progress. Notifications without an id are acknowledged with `202`. The endpoint is stateless: there is no `Mcp-Session-Id`, and every request carries its own metadata.
+Responses are JSON, or an SSE stream (`text/event-stream`, `X-Accel-Buffering: no`) once a handler emits a notification such as progress. Notifications without an id are acknowledged with `202`. The endpoint is stateless: there is no `Mcp-Session-Id`. A modern request carries its own metadata; a 2025-11-25 request relies on the version header alone, since a stateless host keeps nothing from `initialize`.
 
 A tool schema may mark an argument property with `x-mcp-header`; the host then requires the mirrored `Mcp-Param-<Header>` request header to match before the handler runs. The bundled client mirrors these headers by itself once it has listed the tools.
 
@@ -273,7 +274,7 @@ SWOOLE_SO=/path/to/swoole.so bash ci/check.sh  # additionally: Swoole coroutine 
 | HTTP `403` | The request carried an `Origin` outside the allowlist; configure exact trusted origins. |
 | HTTP `406` | `Accept` must list both `application/json` and `text/event-stream`. |
 | HTTP `400` with `-32020` | A `Mcp-Protocol-Version`, `Mcp-Method` or `Mcp-Name` header is missing or does not match the frame. |
-| HTTP `404` for `initialize` | The HTTP host is modern-only. Use a 2026-07-28 client, or stdio for a legacy peer. |
+| HTTP `400` with `-32022` from a 2025-11-25 client | The request lacked `Mcp-Protocol-Version: 2025-11-25`; send the version `initialize` returned on every request. |
 | `MCP deadline exceeded` or `Mismatched JSON-RPC response id` | The connection was closed; create a new client. Requests are never replayed. |
 | `oversized or unterminated stdio frame` right after `Client::stdio()` connects | The child server did not load the extension; its fatal error went to stdout. Load `mcp.so` through `php.ini` or pass `-d extension=mcp.so` in the argv (step 2). |
 | Swoole missing on PHP 8.6 | Stock Swoole 6.3.0 does not build there. Use PHP 8.5.13 with Swoole, or the plain PHP front controller. |
