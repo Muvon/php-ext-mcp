@@ -38,11 +38,13 @@ final class Server
 
     /**
      * @param object $capabilities Use public properties (for example stdClass).
+     * @param string $instructions How to use the server as a whole, for the client's model; '' sends none.
      */
     public function __construct(
         private readonly string $name,
         private readonly string $version,
         private readonly object $capabilities = new stdClass(),
+        private readonly string $instructions = '',
     ) {
         $this->protocolVersion = NativeProtocol::version();
     }
@@ -226,7 +228,7 @@ final class Server
             'protocolVersion' => self::LEGACY_VERSION,
             'capabilities' => (object) $this->capabilities(),
             'serverInfo' => ['name' => $this->name, 'version' => $this->version],
-        ]);
+        ] + $this->guidance());
     }
 
     private function discover(int|string $id): string
@@ -238,7 +240,13 @@ final class Server
             '_meta' => [self::SERVER_INFO => ['name' => $this->name, 'version' => $this->version]],
             'ttlMs' => 0,
             'cacheScope' => 'private',
-        ]);
+        ] + $this->guidance());
+    }
+
+    /** @return array{instructions?: string} */
+    private function guidance(): array
+    {
+        return $this->instructions === '' ? [] : ['instructions' => $this->instructions];
     }
 
     private function listTools(int|string $id, bool $modern): string

@@ -184,7 +184,10 @@ $host->on('request', new Mcp\HttpServer($app, ['https://app.example'])); // exac
 
 ## Writing a server
 
-`new Server(string $name, string $version, object $capabilities = new stdClass())`
+`new Server(string $name, string $version, object $capabilities = new stdClass(), string $instructions = '')`
+
+`$instructions` tells the client's model how to use the server as a whole. It is sent in `initialize` and `server/discover`; `''` sends none.
+Not every client passes it on and some cut it, so put what matters most first and keep each tool's description complete.
 
 | Call | Behaviour |
 | --- | --- |

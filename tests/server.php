@@ -136,6 +136,17 @@ check($response['result']['capabilities']['tools'] === [], 'initialize advertise
 $response = decode($server->handle('{"jsonrpc":"2.0","id":"01","method":"server/discover","params":{}}'));
 check($response['error']['code'] === -32602, 'stateless discover stays modern after a legacy initialize');
 
+$hello = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"c","version":"1"}}}';
+foreach (['' => false, '0' => true, "Start with list.\nThen \"read\" – ok." => true] as $text => $sent) {
+    $text = (string) $text;
+    $guided = new Server('Guided', '1', instructions: $text);
+    foreach ([frame('server/discover', 1), $hello] as $request) {
+        $result = decode($guided->handle($request))['result'];
+        check(array_key_exists('instructions', $result) === $sent, 'instructions are sent only when there are any');
+        check(($result['instructions'] ?? '') === $text, 'instructions reach the client unchanged');
+    }
+}
+
 $gated = new Server('Gated', '1');
 $response = decode($gated->handle('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'));
 check(($response['error']['code'] ?? null) === -32602, 'initialize requires protocolVersion, capabilities and clientInfo');
